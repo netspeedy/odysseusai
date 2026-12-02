@@ -147,4 +147,6 @@ merge. Build and Validate boots the Compose stack with the published image.
 - Update the README's "How it works" section when a workflow's role or
   schedule changes.
 - After changing the hero copy or scene, run `make readme-hero`, then upload
-  the new PNG in Settings > General > Social preview.
+  the new PNG in Settings > General > Social preview. If the headline's words
+  change, measure them first with `uv run scripts/readme/measure_headline.py`
+  and update `ADVANCE` in the generator.

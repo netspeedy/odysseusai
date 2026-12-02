@@ -13,9 +13,9 @@
 
 ---
 
-This repository publishes container images of [Odysseus](https://odysseus-dev.github.io/odysseus), the self-hosted AI workspace, together with the Compose files that run them. Upstream publishes images of its own these days. These are built from the same source with a couple of packaging fixes applied, so web search works properly in a container deployment and GPT-5 models keep image attachments. They carry upstream's version tags and report upstream's version number, so moving over is a change of image name. The tags are upstream's and only upstream's, so `1.0.3` or `1.0.3-9d0d372` on upstream's image means the same release here. Every tag has booted the complete stack and answered a real search before it was published.
+We publish container images of [Odysseus](https://odysseus-dev.github.io/odysseus), the self-hosted AI workspace, along with the Compose files that run them. Upstream has its own images these days, and ours are built from the same source with a couple of packaging fixes applied, so web search works properly in a container deployment and GPT-5 models keep image attachments. They carry only upstream's tags and report upstream's version number, so `1.0.3` or `1.0.3-9d0d372` means the same release on both images, and switching over only changes the image name. Every tag has booted the complete stack and answered a real search before it was published.
 
-Each night the pipeline checks upstream `main` and `dev` and rebuilds whichever has moved, or whose base image has, and once a week it rebuilds both from scratch so new releases of upstream's Python dependencies get in. A candidate image is smoke-tested on its own, then started with ChromaDB, SearXNG and ntfy and made to answer a SearXNG query through the Odysseus API. Only then do any tags point at it. Upstream changes to the Compose files come in as a pull request that is validated before it merges. This is an independent packaging project, not maintained by or affiliated with the Odysseus project. Application bugs and features belong [upstream](https://github.com/odysseus-dev/odysseus); image and bundle problems belong here.
+Each night the pipeline checks upstream `main` and `dev` and rebuilds whichever has moved, or whose base image has, and once a week it rebuilds both from scratch so new releases of upstream's Python dependencies get in. A candidate image gets a smoke test on its own, then runs alongside ChromaDB, SearXNG and ntfy and has to answer a SearXNG query through the Odysseus API. Only then do any tags point at it. When upstream changes the Compose files, the change arrives here as a pull request and has to pass validation before it merges. This is an independent packaging project that the Odysseus project doesn't maintain and isn't affiliated with. Application bugs and feature requests go [upstream](https://github.com/odysseus-dev/odysseus); image and bundle problems come here.
 
 **Quick links:** [Deploy](#deploy) · [Try it](#try-it) · [Image tags](#image-tags) · [How it works](#how-it-works) · [Package on GHCR](https://github.com/netspeedy/odysseusai/pkgs/container/odysseusai) · [Upstream Odysseus](https://github.com/odysseus-dev/odysseus)
 
@@ -97,7 +97,7 @@ Each one is fingerprinted in the image labels, and a change to any of them trigg
 
 ## How it works
 
-Four workflows and Dependabot do the work, and none of them needs a person in the loop unless something fails.
+Four workflows and Dependabot do the work, and nobody has to step in unless something fails.
 
 ```mermaid
 flowchart LR
@@ -129,7 +129,7 @@ make test
 
 `.github/scripts/validate-bundle.sh` and `.github/scripts/smoke-test-searxng.sh` run the bundle checks locally with Docker, and `make actionlint` lints the workflows with the same pinned actionlint CI uses. To try a sync, clone upstream next to this repository and run `.github/scripts/sync-upstream-runtime.sh ../odysseus .`. To run upstream's tests against the patches, apply them to that clone with `python3 .github/scripts/image_pipeline.py prepare --source ../odysseus --constraints .github/constraints/requirements.txt --patches .github/patches`, then run `.github/scripts/test-upstream.sh ../odysseus`, which needs uv.
 
-The banner at the top of this README and the social card are generated. Edit the copy, layout or timing in `scripts/readme/build_readme_hero.py` and run `make readme-hero`. That rebuilds `assets/odysseusai-readme-hero.svg` and `assets/odysseusai-social-card.png`, which is the image for GitHub's social preview and is uploaded by hand in the repository settings. It runs the script with `uv`, which installs the pinned fontTools it subsets the fonts with, and renders the card with headless Chrome or Chromium. The fonts come from assets.netspeedy.io, so the first run needs network access. If you change the headline's words, measure them again with `uv run scripts/readme/measure_headline.py`.
+The banner and the social card come from `scripts/readme/build_readme_hero.py`. Change it there and run `make readme-hero` to rebuild both; you'll need `uv` and Chrome or Chromium. GitHub has no API for social previews, so the card is uploaded by hand in the repository settings.
 
 ## License
 
