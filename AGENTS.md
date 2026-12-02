@@ -28,17 +28,21 @@ temporary build context.
 - `make readme-hero` generates `assets/odysseusai-readme-hero.svg` and the
   social card, `assets/odysseusai-social-card.png`, with
   `scripts/readme/build_readme_hero.py`. Edit the script, not the generated
-  files. `measure_headline.py` is shared byte-for-byte with the other
+  files. It needs `uv` and Chrome or Chromium (set `CHROME` if it isn't
+  found). `measure_headline.py` is shared byte-for-byte with the other
   netspeedy repositories; leave it as it is.
 
 ## Workflows
 
+These run unattended; nothing needs a person unless a run fails.
+
 - Sync Deployment Bundle (`sync-bundle.yml`, 03:41 UTC): syncs the bundle
-  from upstream main in a job with no write credentials, validates it and
-  smoke-tests SearXNG, then a second job applies only the allowlisted files and
-  opens or updates one pull request on `automation/sync-deployment-bundle`,
-  authored as `netspeedybot`. Keep that split: the job that can push must never
-  run upstream code.
+  from upstream main in a job with no write credentials, renders every Compose
+  file combination `.env.example` documents and smoke-tests SearXNG, then a
+  second job applies only the allowlisted files and opens or updates one pull
+  request on `automation/sync-deployment-bundle`, authored as `netspeedybot`,
+  listing the upstream commit, the changed files and any image pin changes.
+  Keep that split: the job that can push must never run upstream code.
 - Build and Validate (`build-and-validate.yml`): pull requests, pushes to
   main and dispatch. Lints, unit tests, patches against upstream main and dev
   together with upstream's tests for the patched code, and the bundle checks,
@@ -49,6 +53,10 @@ temporary build context.
   for the head revision, ahead of the image run. Sync pull requests are
   rebase-merged so netspeedybot stays the commit author; a squash would make
   `github-actions[bot]` the author. Dependabot pull requests are squashed.
+  It merges with `AUTOMATION_AUTOMERGE_TOKEN`, whose merges start push
+  workflows, so a merged sync or pin bump that touches `docker-compose.yml`
+  or `config/searxng/` goes straight into an image run against the new
+  bundle.
 - Odysseus Container Pipeline (`build-image.yml`, 04:17 UTC and on pushes
   that touch the pipeline): per channel, a plan job reads GHCR anonymously,
   decides the tags and runs upstream's tests for the patched code with
@@ -144,9 +152,12 @@ merge. Build and Validate boots the Compose stack with the published image.
   constraint or Compose override changes.
 - Update the README's download-only file list and `lib/bundle.sh` together
   when upstream adds or removes a bundle file.
-- Update the README's "How it works" section when a workflow's role or
-  schedule changes.
+- Update the README's intro and "Image tags" section when how often images
+  are rebuilt, the gates a candidate passes or the published tags change.
+  Workflow roles and schedules are described under Workflows above, not in
+  the README.
 - After changing the hero copy or scene, run `make readme-hero`, then upload
-  the new PNG in Settings > General > Social preview. If the headline's words
-  change, measure them first with `uv run scripts/readme/measure_headline.py`
-  and update `ADVANCE` in the generator.
+  the new PNG by hand in Settings > General > Social preview, since GitHub
+  has no API for it. If the headline's words change, measure them first with
+  `uv run scripts/readme/measure_headline.py` and update `ADVANCE` in the
+  generator.
