@@ -120,7 +120,7 @@ services:
     # Pinned by tag and digest: odysseus waits on this healthcheck, so a broken
     # SearXNG release stops the whole app. Dependabot proposes new releases, and
     # the bundle checks boot the full stack for a real search before one merges.
-    image: docker.io/searxng/searxng:2026.11.6-ac11e14c5@sha256:c750ee1d859b26d3aeae51c07f6a48c3a0bfbaa9195d71a18b258862d88c4c3c
+    image: docker.io/searxng/searxng:2026.12.3-e4b326b57@sha256:b88c464ac3ed3d4345461c2bc2b9f5552c7ecd2dc5b09ca062e4ea7bbf9ca69b
     entrypoint:
       - /bin/sh
       - -c
