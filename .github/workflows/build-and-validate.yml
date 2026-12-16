@@ -20,6 +20,7 @@ concurrency:
 
 env:
   UPSTREAM_REPOSITORY: odysseus-dev/odysseus
+  DOCKER_HUB_MIRROR: https://mirror.gcr.io
 
 jobs:
   lint:
@@ -32,6 +33,19 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Use the Docker Hub mirror
+        id: docker-hub-mirror
+        if: env.DOCKER_HUB_MIRROR != ''
+        run: |
+          { sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}'; } |
+            jq --arg mirror "${DOCKER_HUB_MIRROR}" '."registry-mirrors" = [$mirror]' > "${RUNNER_TEMP}/daemon.json"
+          sudo install -m 0644 "${RUNNER_TEMP}/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          # Docker sends the runner's Docker Hub login to the mirror as well, and the mirror refuses it.
+          docker logout
+          docker info --format 'Docker Hub mirrors: {{.RegistryConfig.Mirrors}}'
+          printf 'buildkitd-config<<EOF\n[registry."docker.io"]\n  mirrors = ["%s"]\nEOF\n' "${DOCKER_HUB_MIRROR#https://}" >> "${GITHUB_OUTPUT}"
 
       - name: Lint workflows
         run: make actionlint
@@ -100,6 +114,19 @@ jobs:
 
       - name: Validate Compose files
         run: .github/scripts/validate-bundle.sh
+
+      - name: Use the Docker Hub mirror
+        id: docker-hub-mirror
+        if: env.DOCKER_HUB_MIRROR != ''
+        run: |
+          { sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}'; } |
+            jq --arg mirror "${DOCKER_HUB_MIRROR}" '."registry-mirrors" = [$mirror]' > "${RUNNER_TEMP}/daemon.json"
+          sudo install -m 0644 "${RUNNER_TEMP}/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          # Docker sends the runner's Docker Hub login to the mirror as well, and the mirror refuses it.
+          docker logout
+          docker info --format 'Docker Hub mirrors: {{.RegistryConfig.Mirrors}}'
+          printf 'buildkitd-config<<EOF\n[registry."docker.io"]\n  mirrors = ["%s"]\nEOF\n' "${DOCKER_HUB_MIRROR#https://}" >> "${GITHUB_OUTPUT}"
 
       - name: Smoke test bundled SearXNG
         run: .github/scripts/smoke-test-searxng.sh

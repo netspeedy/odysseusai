@@ -102,6 +102,16 @@ These run unattended; nothing needs a person unless a run fails.
 - Registry and network calls retry: use `registry_output` in
   `image_pipeline.py` and `retry` from `.github/scripts/lib/retry.sh`. A
   registry error must never be read as "tag not published".
+- Docker Hub refuses GitHub's runners often enough to break the pipeline, so
+  every job that reaches it (the actionlint image, the Compose smoke tests,
+  the base image lookups in planning and every Buildx job) starts with the
+  "Use the Docker Hub mirror" step. It points dockerd at `DOCKER_HUB_MIRROR`
+  (mirror.gcr.io, in each workflow's `env`) and logs out of Docker Hub, and
+  setup-buildx takes its `buildkitd-config` output, which is also how
+  `imagetools inspect` reaches the mirror. Anything the mirror can't serve
+  still comes from Docker Hub, and an empty `DOCKER_HUB_MIRROR` turns the step
+  off. Copy it unchanged into any new job that pulls from Docker Hub, before
+  setup-buildx.
 - Workflows declare least-privilege permissions per job; the repository default
   token is read-only. Pin actions to major versions (`@v7`). setup-uv
   publishes no major tags, so it's pinned to its exact release and Dependabot
