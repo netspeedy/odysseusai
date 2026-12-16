@@ -20,6 +20,7 @@ concurrency:
 env:
   SYNC_BRANCH: automation/sync-deployment-bundle
   UPSTREAM_REPOSITORY: odysseus-dev/odysseus
+  DOCKER_HUB_MIRROR: https://mirror.gcr.io
 
 jobs:
   sync:
@@ -57,6 +58,19 @@ jobs:
       - name: Validate deployment bundle
         working-directory: packaging
         run: .github/scripts/validate-bundle.sh
+
+      - name: Use the Docker Hub mirror
+        id: docker-hub-mirror
+        if: env.DOCKER_HUB_MIRROR != ''
+        run: |
+          { sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}'; } |
+            jq --arg mirror "${DOCKER_HUB_MIRROR}" '."registry-mirrors" = [$mirror]' > "${RUNNER_TEMP}/daemon.json"
+          sudo install -m 0644 "${RUNNER_TEMP}/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          # Docker sends the runner's Docker Hub login to the mirror as well, and the mirror refuses it.
+          docker logout
+          docker info --format 'Docker Hub mirrors: {{.RegistryConfig.Mirrors}}'
+          printf 'buildkitd-config<<EOF\n[registry."docker.io"]\n  mirrors = ["%s"]\nEOF\n' "${DOCKER_HUB_MIRROR#https://}" >> "${GITHUB_OUTPUT}"
 
       - name: Smoke test synchronized SearXNG
         working-directory: packaging
