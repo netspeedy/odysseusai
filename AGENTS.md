@@ -60,6 +60,10 @@ These run unattended; nothing needs a person unless a run fails.
   branch adds (`.github/scripts/automated-pr.sh`), and leaves a pull request
   with anyone else's commit on it for a person, naming the commit in the run's
   summary.
+  If the check can't run (GitHub doesn't list or serve the commits, or gives no
+  verdict on one), the run fails and its last step opens the issue "The merge
+  sweep couldn't check bot PRs" (`.github/scripts/automated-pr-issue.sh`), which
+  closes itself once every pull request it names has been checked or closed.
   It merges with `AUTOMATION_AUTOMERGE_TOKEN`, whose merges start push
   workflows, so a merged sync or pin bump that touches `docker-compose.yml`
   or `config/searxng/` goes straight into an image run against the new
