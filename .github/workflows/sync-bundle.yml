@@ -121,17 +121,20 @@ jobs:
       - name: Apply synchronized bundle
         run: .github/scripts/apply-bundle-sync.sh "${RUNNER_TEMP}/bundle"
 
+      # GitHub makes the commit through github-commit.sh as the automerge token's account,
+      # netspeedybot, so the merge sweep's per-commit check passes it.
       - name: Create pull request
         id: pr
-        uses: peter-evans/create-pull-request@v8
-        with:
-          branch: ${{ env.SYNC_BRANCH }}
-          author: netspeedybot <45371234+netspeedybot@users.noreply.github.com>
-          committer: netspeedybot <45371234+netspeedybot@users.noreply.github.com>
-          commit-message: ${{ needs.sync.outputs.title }}
-          title: ${{ needs.sync.outputs.title }}
-          body-path: ${{ runner.temp }}/bundle/pull-request.md
-          delete-branch: true
+        env:
+          BRANCH_TOKEN: ${{ secrets.AUTOMATION_AUTOMERGE_TOKEN }}
+          PR_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ needs.sync.outputs.title }}
+        run: |
+          # shellcheck source=.github/scripts/lib/bundle.sh
+          source .github/scripts/lib/bundle.sh
+          bash .github/scripts/open-automation-pr.sh "${SYNC_BRANCH}" "${TITLE}" \
+            "${RUNNER_TEMP}/bundle/pull-request.md" '' "${bundle_files[@]}"
 
       # A pull request opened with GITHUB_TOKEN doesn't trigger pull_request
       # workflows, so Build and Validate is dispatched on the branch instead.

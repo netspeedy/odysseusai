@@ -42,7 +42,10 @@ These run unattended; nothing needs a person unless a run fails.
   second job applies only the allowlisted files and opens or updates one pull
   request on `automation/sync-deployment-bundle`, authored as `netspeedybot`,
   listing the upstream commit, the changed files and any image pin changes.
-  Keep that split: the job that can push must never run upstream code.
+  GitHub makes that commit through `github-commit.sh`
+  (`open-automation-pr.sh`) with `AUTOMATION_AUTOMERGE_TOKEN`, so it's signed
+  as netspeedybot's. Keep that split: the job that can push must never run
+  upstream code.
 - Build and Validate (`build-and-validate.yml`): pull requests, pushes to
   main and dispatch. Lints, unit tests, patches against upstream main and dev
   together with upstream's tests for the patched code, and the bundle checks,
@@ -53,6 +56,10 @@ These run unattended; nothing needs a person unless a run fails.
   for the head revision, ahead of the image run. Sync pull requests are
   rebase-merged so netspeedybot stays the commit author; a squash would make
   `github-actions[bot]` the author. Dependabot pull requests are squashed.
+  Before either merge it runs `automated-only.sh --commit` on every commit the
+  branch adds (`.github/scripts/automated-pr.sh`), and leaves a pull request
+  with anyone else's commit on it for a person, naming the commit in the run's
+  summary.
   It merges with `AUTOMATION_AUTOMERGE_TOKEN`, whose merges start push
   workflows, so a merged sync or pin bump that touches `docker-compose.yml`
   or `config/searxng/` goes straight into an image run against the new
