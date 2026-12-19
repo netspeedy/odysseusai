@@ -1,4 +1,4 @@
-# odysseusai-searxng-profile-v2
+# odysseusai-searxng-profile-v3
 use_default_settings:
   engines:
     remove:
@@ -6,6 +6,8 @@ use_default_settings:
       - radio browser
       - torch
       - wikidata
+      - openstreetmap  # needs SEARXNG_CONTACT_URL
+      - wikipedia  # needs SEARXNG_CONTACT_URL
 
 server:
   limiter: false

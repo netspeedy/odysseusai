@@ -77,8 +77,9 @@ if [ "${healthy}" != "true" ]; then
   exit 1
 fi
 
+# shellcheck disable=SC2016
 "${compose[@]}" exec -T searxng sh -eu -c '
-grep -Fqx "# odysseusai-searxng-profile-v2" /etc/searxng/settings.yml
+grep -Fqx "# odysseusai-searxng-profile-v3${SEARXNG_CONTACT_URL:++contact}" /etc/searxng/settings.yml
 grep -Fqx "  secret_key: \"odysseus-upgrade-test-secret\"" /etc/searxng/settings.yml
 test -s /etc/searxng/limiter.toml
 '
