@@ -196,6 +196,17 @@ jobs:
               | head -n1
           }
 
+          # "<what happened> <url>" when a head's newest run of a workflow didn't pass and none passed or is still going.
+          failed_run() {
+            gh api "repos/${GH_REPO}/actions/runs?head_sha=$2&per_page=100" --jq '
+              [.workflow_runs[] | select(.name == "'"$1"'" and (.event == "pull_request" or .event == "workflow_dispatch"))]
+              | select(length > 0 and all(.[]; .status == "completed" and .conclusion != "success"))
+              | max_by(.id)
+              | ({failure: "failed", timed_out: "timed out", startup_failure: "failed to start",
+                  action_required: "is waiting for approval", cancelled: "was cancelled"}[.conclusion] // empty)
+                + " " + .html_url'
+          }
+
           # On a refusal, logs what GitHub said and keeps it in merge_output.
           merge_once() {
             if merge_output="$(gh pr merge "${merge_method[@]}" --delete-branch --match-head-commit "${head_sha}" "${pr_number}" 2>&1)"; then
@@ -336,6 +347,12 @@ jobs:
             else
               validation_run="$(latest_successful_run "Build and Validate" "${head_sha}")"
               if [ -z "${validation_run}" ]; then
+                failure="$(failed_run "Build and Validate" "${head_sha}")"
+                if [ -n "${failure}" ]; then
+                  failed=$((failed + 1))
+                  summary_row "${link}" failed "Build and Validate ${failure% *} on its current head ${head_sha:0:7}, so it isn't merged: ${failure##* }"
+                  continue
+                fi
                 skipped=$((skipped + 1))
                 summary_row "${link}" skipped "No successful Build and Validate run for the current head revision."
                 continue

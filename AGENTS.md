@@ -60,9 +60,11 @@ These run unattended; nothing needs a person unless a run fails.
   branch adds (`.github/scripts/automated-pr.sh`), and leaves a pull request
   with anyone else's commit on it for a person, naming the commit in the run's
   summary.
-  Anything else that needs a person (a check that can't run because GitHub
-  doesn't list or serve the commits or gives no verdict on one, a merge or
-  approval GitHub refuses, or a run that fails) goes in the issue "The merge
+  Anything else that needs a person (a pull request whose newest Build and
+  Validate run for its head failed, timed out or was cancelled, with none
+  passing or still going; a check that can't run because GitHub doesn't list
+  or serve the commits or gives no verdict on one; a merge or approval GitHub
+  refuses; or a run that fails) goes in the issue "The merge
   sweep needs attention", which the run's last step opens or adds to
   (`.github/scripts/automated-pr-issue.sh`) and which closes itself once every
   pull request it names has merged, been closed or gone through a run cleanly.
