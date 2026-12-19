@@ -66,14 +66,14 @@ if ! grep -Fxq "${image_ref}" <<< "${resolved_images}"; then
 fi
 
 "${compose[@]}" run --rm --no-deps --pull "${run_pull}" --user root \
-  --entrypoint /bin/sh searxng -c '
+  --cap-add DAC_OVERRIDE --entrypoint /bin/sh searxng -c '
 cat > /etc/searxng/settings.yml <<"EOF"
 use_default_settings: true
 server:
   limiter: true
   secret_key: "odysseus-upgrade-test-secret"
 EOF
-rm -f /etc/searxng/limiter.toml
+: > /etc/searxng/limiter.toml
 '
 "${compose[@]}" up --detach --pull "${run_pull}" --no-build
 
