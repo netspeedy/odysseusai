@@ -18,6 +18,16 @@ temporary build context.
   which moves the third-party image pins in `docker-compose.yml`;
   `compose_pins.py` keeps a pin of ours through the sync when it is at least
   as new as upstream's.
+- The sync accepts both SearXNG entrypoints upstream has: main's shell
+  wrapper, which it patches line by line, and dev's
+  `docker/searxng/bootstrap.py`, which runs as the service user with no
+  capabilities. For the bootstrap it writes the same wrapper itself, replacing
+  files by rename because an existing volume's files may be root's, and drops
+  the bootstrap mount, so the bundle's files and SearXNG behaviour stay the
+  same when main picks it up. Once upstream main has the bootstrap, remove
+  the shell-wrapper rules. The smoke tests' seed runs as root with
+  `DAC_OVERRIDE` for the same reason: it has to write into a volume owned by
+  the service user.
 - Packaging patches are `.github/patches/NNNN-name.patch`, applied in order to
   a fresh upstream checkout. Dependency pins are
   `.github/constraints/requirements.txt`. Both are fingerprinted into the image
