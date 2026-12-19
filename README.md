@@ -43,7 +43,7 @@ curl -fsSL "$base/scripts/migrate_searxng_settings.py" -o scripts/migrate_searxn
 docker compose up -d
 ```
 
-Open `http://localhost:7011` once the containers report healthy. On first start Odysseus generates an administrator password and prints it to its log, which `docker compose logs odysseus` will show you. Data and logs go to `data/` and `logs/` beside the Compose file. Ports, model-provider keys and optional integrations are set in `.env`, which is upstream's own template with two packaging settings added at the top.
+Open `http://localhost:7011` once the containers report healthy. On first start Odysseus generates an administrator password and prints it to its log, which `docker compose logs odysseus` will show you. Data and logs go to `data/` and `logs/` beside the Compose file. Ports, model-provider keys and optional integrations are set in `.env`, which is upstream's own template with three packaging settings added at the top.
 
 GPU passthrough, host Docker access, host networking and host workspace mounts are opt-in overlays in `docker/`. Enable one by setting `COMPOSE_FILE` in `.env`, for example `COMPOSE_FILE=docker-compose.yml:docker/gpu.nvidia.yml`. The comments in `.env.example` cover each variant and what it grants.
 
@@ -93,7 +93,7 @@ Nothing here forks Odysseus. The pipeline clones upstream, applies a short list 
 - `0002-gpt5-vision-detection.patch`, which tells Odysseus that GPT-5-family chat models accept images, so attachments aren't dropped on OpenAI-compatible providers
 - `mcp<2`, a dependency pin that keeps the bundled MCP 1.x servers working; upstream carries the same pin today
 
-Each one is fingerprinted in the image labels, and a change to any of them triggers a rebuild. Before every build, upstream's own tests for the code the patches touch run with the patches applied, so a patch that changes behaviour an upstream test asserts has to update that test as well. On the Compose side, we swap upstream's image for this one, sets `SEARXNG_GENERAL_ENGINES` to `bing,duckduckgo`, which pass the search smoke test from CI, and removes optional SearXNG engines that fail at startup without Tor or outbound access. It also migrates an existing SearXNG volume to that profile while keeping its secret key. SearXNG, ChromaDB and ntfy are pinned by tag and digest. Upstream doesn't keep those pins current, so we do, and the bundle keeps whichever of ours and upstream's is newer.
+Each one is fingerprinted in the image labels, and a change to any of them triggers a rebuild. Before every build, upstream's own tests for the code the patches touch run with the patches applied, so a patch that changes behaviour an upstream test asserts has to update that test as well. On the Compose side, we swap upstream's image for this one, set `SEARXNG_GENERAL_ENGINES` to `bing,duckduckgo`, which pass the search smoke test from CI, and remove optional SearXNG engines that fail at startup without Tor or outbound access. SearXNG's Wikipedia and OpenStreetMap engines refuse to start without an operator contact, so they're left out too until you set `SEARXNG_CONTACT_URL` in `.env`. The Compose file also migrates an existing SearXNG volume to that profile, and again whenever you set or clear the contact, keeping its secret key. SearXNG, ChromaDB and ntfy are pinned by tag and digest. Upstream doesn't keep those pins current, so we do, and the bundle keeps whichever of ours and upstream's is newer.
 
 ## Development
 

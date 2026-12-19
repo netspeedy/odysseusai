@@ -126,7 +126,10 @@ services:
       - -c
       - |
         set -eu
-        profile_marker="# odysseusai-searxng-profile-v2"
+        profile_marker="# odysseusai-searxng-profile-v3"
+        if [ -n "$${SEARXNG_CONTACT_URL:-}" ]; then
+          profile_marker="$$profile_marker+contact"
+        fi
         if [ ! -s /etc/searxng/settings.yml ] || ! grep -Fqx "$$profile_marker" /etc/searxng/settings.yml; then
           secret="$${SEARXNG_SECRET:-}"
           if [ -z "$$secret" ] && [ -s /etc/searxng/settings.yml ]; then
@@ -135,7 +138,11 @@ services:
           if [ -z "$$secret" ]; then
             secret="$$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
           fi
-          sed "s|__SEARXNG_SECRET__|$$secret|g" /tmp/searxng-settings.yml.template > /etc/searxng/settings.yml
+          if [ -n "$${SEARXNG_CONTACT_URL:-}" ]; then
+            sed -e "1s|.*|$$profile_marker|" -e '/# needs SEARXNG_CONTACT_URL$$/d' /tmp/searxng-settings.yml.template
+          else
+            cat /tmp/searxng-settings.yml.template
+          fi | sed "s|__SEARXNG_SECRET__|$$secret|g" > /etc/searxng/settings.yml
         fi
         # Advisory: a settings file the migration cannot parse or rewrite must
         # not be what stops searxng from booting. It explains itself on stderr
@@ -153,6 +160,7 @@ services:
     environment:
       - SEARXNG_BASE_URL=http://localhost:8080/
       - SEARXNG_SECRET=${SEARXNG_SECRET:-}
+      - SEARXNG_CONTACT_URL=${SEARXNG_CONTACT_URL:-}
     # The official searxng image runs as the non-root `searxng` user, but its
     # entrypoint still needs to chown /etc/searxng on first boot, drop privs via
     # su-exec, and (with our wrapper above) write settings.yml into the named

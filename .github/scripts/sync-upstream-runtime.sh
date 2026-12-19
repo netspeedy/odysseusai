@@ -34,9 +34,10 @@ trap 'rm -f "${compose_tmp}" "${env_tmp}" "${settings_tmp}"' EXIT
 
 awk '
   BEGIN {
-    print "# odysseusai-searxng-profile-v2"
+    print "# odysseusai-searxng-profile-v3"
   }
 
+  # The Compose entrypoint drops the tagged engines when SEARXNG_CONTACT_URL is set.
   $0 == "use_default_settings: true" {
     print "use_default_settings:"
     print "  engines:"
@@ -45,6 +46,8 @@ awk '
     print "      - radio browser"
     print "      - torch"
     print "      - wikidata"
+    print "      - openstreetmap  # needs SEARXNG_CONTACT_URL"
+    print "      - wikipedia  # needs SEARXNG_CONTACT_URL"
     defaults_replacements++
     next
   }
@@ -156,9 +159,22 @@ awk '
   }
 
   in_searxng && /^        if \[ ! -s \/etc\/searxng\/settings\.yml \] \|\| grep -q .* \/etc\/searxng\/settings\.yml; then$/ {
-    print "        profile_marker=\"# odysseusai-searxng-profile-v2\""
+    print "        profile_marker=\"# odysseusai-searxng-profile-v3\""
+    print "        if [ -n \"$${SEARXNG_CONTACT_URL:-}\" ]; then"
+    print "          profile_marker=\"$$profile_marker+contact\""
+    print "        fi"
     print "        if [ ! -s /etc/searxng/settings.yml ] || ! grep -Fqx \"$$profile_marker\" /etc/searxng/settings.yml; then"
     settings_init_replacements++
+    next
+  }
+
+  in_searxng && $0 == "          sed \"s|__SEARXNG_SECRET__|$$secret|g\" /tmp/searxng-settings.yml.template > /etc/searxng/settings.yml" {
+    print "          if [ -n \"$${SEARXNG_CONTACT_URL:-}\" ]; then"
+    print "            sed -e \"1s|.*|$$profile_marker|\" -e '"'"'/# needs SEARXNG_CONTACT_URL$$/d'"'"' /tmp/searxng-settings.yml.template"
+    print "          else"
+    print "            cat /tmp/searxng-settings.yml.template"
+    print "          fi | sed \"s|__SEARXNG_SECRET__|$$secret|g\" > /etc/searxng/settings.yml"
+    settings_render_replacements++
     next
   }
 
@@ -183,6 +199,13 @@ awk '
     next
   }
 
+  in_searxng && /^      - SEARXNG_SECRET=\$\{SEARXNG_SECRET:-\}$/ {
+    print
+    print "      - SEARXNG_CONTACT_URL=${SEARXNG_CONTACT_URL:-}"
+    contact_env_replacements++
+    next
+  }
+
   in_searxng && /^      test: \["CMD-SHELL", "python -c .*localhost:8080.*"\]$/ {
     print "      test: [\"CMD-SHELL\", \"wget --quiet --spider --header=X-Real-IP:127.0.0.1 http://localhost:8080/\"]"
     healthcheck_replacements++
@@ -196,9 +219,11 @@ awk '
         || searxng_image_replacements != 1 \
         || searxng_engines_replacements != 1 \
         || settings_init_replacements != 1 \
+        || settings_render_replacements != 1 \
         || secret_preserve_replacements != 1 \
         || limiter_init_replacements != 1 \
         || limiter_mount_replacements != 1 \
+        || contact_env_replacements != 1 \
         || healthcheck_replacements != 1) {
       print "Unable to apply the Compose packaging overrides cleanly" > "/dev/stderr"
       exit 1
@@ -223,6 +248,11 @@ mv "${compose_tmp}" "${target_dir}/docker-compose.yml"
   echo
   echo "# Reliable engines for the bundled SearXNG release."
   echo "SEARXNG_GENERAL_ENGINES=bing,duckduckgo"
+  echo
+  echo "# Your contact as SearXNG's operator, a URL or mailto: address. SearXNG adds it"
+  echo "# to the User-Agent it sends to Wikipedia and some other sites, and its Wikipedia"
+  echo "# and OpenStreetMap engines stay off until you set it."
+  echo "# SEARXNG_CONTACT_URL=mailto:you@example.com"
   echo
   cat "${upstream_dir}/.env.example"
 } > "${env_tmp}"
