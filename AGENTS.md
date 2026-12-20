@@ -70,6 +70,14 @@ These run unattended; nothing needs a person unless a run fails.
   branch adds (`.github/scripts/automated-pr.sh`), and leaves a pull request
   with anyone else's commit on it for a person, naming the commit in the run's
   summary.
+  On its schedule and on dispatch, once the merges are done, it also merges
+  main into every Dependabot pull request that has fallen behind
+  (`refresh-stale.sh` and `refresh-from-main.sh`, byte-identical with cctx's
+  and access's), with `AUTOMATION_AUTOMERGE_TOKEN` so Build and Validate runs
+  again, marked `[dependabot skip]` so Dependabot keeps managing the branch.
+  Dependabot rebases by itself only on a conflict, so without it a pull
+  request that failed against an older main stays red: #51 did for a week in
+  December 2026, and a `@dependabot rebase` from a person didn't move it.
   Anything else that needs a person (a pull request whose newest Build and
   Validate run for its head failed, timed out or was cancelled, with none
   passing or still going; a check that can't run because GitHub doesn't list
