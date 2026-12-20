@@ -15,9 +15,11 @@ temporary build context.
   files; change the sync script, which owns the packaging overrides. The list
   of synced files lives in `.github/scripts/lib/bundle.sh`, and the automated
   pull request may only touch those paths. The one other writer is Dependabot,
-  which moves the third-party image pins in `docker-compose.yml`;
-  `compose_pins.py` keeps a pin of ours through the sync when it is at least
-  as new as upstream's.
+  which moves the ChromaDB and ntfy pins in `docker-compose.yml`. The SearXNG
+  pin is the sync's alone: after regenerating the files, the sync job moves it
+  to SearXNG's newest release on Docker Hub with `searxng_pin.py`, only ever
+  forward. `compose_pins.py` keeps a pin of ours through the sync when it is
+  at least as new as upstream's.
 - The sync accepts both SearXNG entrypoints upstream has: main's shell
   wrapper, which it patches line by line, and dev's
   `docker/searxng/bootstrap.py`, which runs as the service user with no
@@ -47,8 +49,9 @@ temporary build context.
 These run unattended; nothing needs a person unless a run fails.
 
 - Sync Deployment Bundle (`sync-bundle.yml`, 03:41 UTC): syncs the bundle
-  from upstream main in a job with no write credentials, renders every Compose
-  file combination `.env.example` documents and smoke-tests SearXNG, then a
+  from upstream main in a job with no write credentials, moves the SearXNG pin
+  to its newest release, renders every Compose file combination
+  `.env.example` documents and smoke-tests SearXNG, then a
   second job applies only the allowlisted files and opens or updates one pull
   request on `automation/sync-deployment-bundle`, authored as `netspeedybot`,
   listing the upstream commit, the changed files and any image pin changes.
@@ -114,8 +117,9 @@ These run unattended; nothing needs a person unless a run fails.
   with `upstream_commit` backfills one older upstream main commit: only its
   pin, plus its `X.Y.Z` if that release has no image, and the dev leg and
   the landing version are left alone.
-- Dependabot (`.github/dependabot.yml`, daily) covers the Compose images, the
-  GitHub Actions and the actionlint image in `scripts/actionlint/Dockerfile`.
+- Dependabot (`.github/dependabot.yml`, daily) covers the Compose images
+  except SearXNG, the GitHub Actions and the actionlint image in
+  `scripts/actionlint/Dockerfile`.
 
 ## Rules
 
@@ -152,9 +156,12 @@ These run unattended; nothing needs a person unless a run fails.
 - Every version this repository pins must be one Dependabot can move. Don't
   put an image or tool version where it can't see it, such as a workflow
   `env:` value or a `docker://` reference; actionlint lives in a Dockerfile
-  for that reason. The exception is the README hero generator's PEP 723
+  for that reason. The exceptions are the README hero generator's PEP 723
   pins, which keep rebuilds byte-identical, are shared with the other
-  netspeedy repositories and ship nothing.
+  netspeedy repositories and ship nothing, and the SearXNG image, which the
+  bundle sync moves because once Dependabot lands on a SearXNG tag whose
+  short hash is all digits (`2026.12.6-760026281`), it only considers such
+  tags and stops seeing new releases.
 - Publish the tags upstream publishes. Upstream tags main `X.Y.Z` and
   `X.Y.Z-<sha7>` and dev `X.Y.Z-dev.<sha7>`, from `APP_VERSION` in
   `src/constants.py`; `app_version` and `upstream_tags` in `image_pipeline.py`

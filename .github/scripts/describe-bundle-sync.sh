@@ -96,7 +96,7 @@ PY
 # shellcheck disable=SC2016
 {
   printf 'Upstream main is at [`%s`](%s/commit/%s)' "${upstream_short}" "${upstream_url}" "${upstream_sha}"
-  if [ -n "${previous_short}" ]; then
+  if [ -n "${previous_short}" ] && [ "${previous_short}" != "${upstream_short}" ]; then
     printf ', compared with [`%s`](%s/compare/%s...%s) at the last sync' \
       "${previous_short}" "${upstream_url}" "${previous_short}" "${upstream_sha}"
   fi
