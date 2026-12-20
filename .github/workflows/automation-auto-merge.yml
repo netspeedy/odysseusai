@@ -2,10 +2,7 @@ name: Automation Auto Merge
 
 on:
   workflow_dispatch:
-  # Daily, after Sync Deployment Bundle (03:41). Its pull request is validated by
-  # a dispatched Build and Validate run, and runs started with GITHUB_TOKEN don't
-  # fire workflow_run, so this sweep is what merges it. It runs before the 04:17
-  # image run so a night's new image is tested against that night's bundle.
+  # Catches anything the workflow_run trigger missed before the 04:17 image run.
   schedule:
     - cron: "5 4 * * *"
   workflow_run:
@@ -115,8 +112,8 @@ jobs:
             fi
           else
             prs="$(
-              gh_retry gh pr list --state open --json number,author,baseRefName \
-                --jq '.[] | select(.baseRefName == "'"${DEFAULT_BRANCH}"'" and (.author.login == "dependabot[bot]" or .author.login == "dependabot" or .author.login == "app/dependabot" or .author.login == "app/github-actions" or .author.login == "github-actions" or .author.login == "github-actions[bot]")) | .number'
+              gh_retry gh pr list --state open --json number,author,baseRefName,headRefName,isCrossRepository \
+                --jq '.[] | select(.baseRefName == "'"${DEFAULT_BRANCH}"'" and (.author.login == "dependabot[bot]" or .author.login == "dependabot" or .author.login == "app/dependabot" or (.author.login == "netspeedybot" and (.headRefName | startswith("automation/")) and (.isCrossRepository | not)))) | .number'
             )"
           fi
 
@@ -158,7 +155,9 @@ jobs:
                 state
                 isDraft
                 baseRefName
+                headRefName
                 headRefOid
+                isCrossRepository
                 mergeable
                 mergeStateStatus
                 reviewDecision
@@ -296,21 +295,24 @@ jobs:
             state="$(jq -r '.state' <<<"${pr_json}")"
             draft="$(jq -r '.isDraft' <<<"${pr_json}")"
             base_ref="$(jq -r '.baseRefName' <<<"${pr_json}")"
+            head_ref="$(jq -r '.headRefName // ""' <<<"${pr_json}")"
             head_sha="$(jq -r '.headRefOid // ""' <<<"${pr_json}")"
+            cross_repository="$(jq -r '.isCrossRepository' <<<"${pr_json}")"
             mergeable="$(jq -r '.mergeable' <<<"${pr_json}")"
             merge_state_status="$(jq -r '.mergeStateStatus' <<<"${pr_json}")"
             review_decision="$(jq -r '.reviewDecision // ""' <<<"${pr_json}")"
 
+            reviewer="${GH_TOKEN}"
             case "${author}" in
-              dependabot\[bot\] | dependabot | app/dependabot)
-                # Dependabot's own commit becomes the squash commit.
-                merge_method=(--squash --subject "${title}" --body "Automatically merged after Build and Validate passed. Original pull request: ${url}")
-                ;;
-              github-actions\[bot\] | github-actions | app/github-actions)
-                # The bundle sync commit is authored as netspeedybot. A rebase
-                # keeps it; a squash would make the bot that opened the pull
-                # request its author.
-                merge_method=(--rebase)
+              dependabot\[bot\] | dependabot | app/dependabot) ;;
+              netspeedybot)
+                if [ "${cross_repository}" != false ] || [[ "${head_ref}" != automation/* ]]; then
+                  skipped=$((skipped + 1))
+                  summary_row "${link}" skipped "Not an allowed automation pull request."
+                  continue
+                fi
+                # netspeedybot can't approve a pull request it opened.
+                reviewer="${DEFAULT_GH_TOKEN}"
                 ;;
               *)
                 skipped=$((skipped + 1))
@@ -318,6 +320,9 @@ jobs:
                 continue
                 ;;
             esac
+
+            # A squash commit is authored by whoever opened the pull request.
+            merge_method=(--squash --subject "${title}" --body "Automatically merged after Build and Validate passed. Original pull request: ${url}")
 
             if [ "${state}" != "OPEN" ] || [ "${draft}" != "false" ] || [ "${base_ref}" != "${DEFAULT_BRANCH}" ]; then
               skipped=$((skipped + 1))
@@ -361,7 +366,7 @@ jobs:
               validation_detail="Verified against Build and Validate run ${validation_url}."
             fi
 
-            # A squash or rebase would land a person's commit on the branch as the bot's.
+            # A squash would land a person's commit on the branch as the bot's.
             check=0
             verdict="$(bash .github/scripts/automated-pr.sh "${DEFAULT_BRANCH}" "${head_sha}" 2>&1)" || check=$?
             if [ "${check}" -gt 1 ]; then
@@ -377,7 +382,7 @@ jobs:
             fi
 
             if [ "${review_decision}" != "APPROVED" ]; then
-              if ! approval_output="$(gh pr review "${pr_number}" --approve --body "Approved automatically after Build and Validate passed." 2>&1)"; then
+              if ! approval_output="$(GH_TOKEN="${reviewer}" gh pr review "${pr_number}" --approve --body "Approved automatically after Build and Validate passed." 2>&1)"; then
                 # A repository that doesn't let GITHUB_TOKEN approve pull requests is set up that way.
                 if ! grep -Fq 'GitHub Actions is not permitted to approve pull requests' <<<"${approval_output}"; then
                   printf '::warning::Could not approve #%s: %s\n' "${pr_number}" "$(tail -n1 <<<"${approval_output}")"
