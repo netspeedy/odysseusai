@@ -55,9 +55,13 @@ These run unattended; nothing needs a person unless a run fails.
   second job applies only the allowlisted files and opens or updates one pull
   request on `automation/sync-deployment-bundle`, authored as `netspeedybot`,
   listing the upstream commit, the changed files and any image pin changes.
-  GitHub makes that commit through `github-commit.sh`
-  (`open-automation-pr.sh`) with `AUTOMATION_AUTOMERGE_TOKEN`, so it's signed
-  as netspeedybot's. Keep that split: the job that can push must never run
+  `open-automation-pr.sh` does both with `AUTOMATION_AUTOMERGE_TOKEN`: GitHub
+  makes the commit through `github-commit.sh`, so it's signed as
+  netspeedybot's, and the pull request is netspeedybot's, so its own
+  `pull_request` Build and Validate run starts straight away and, once it
+  passes, wakes the merge sweep through `workflow_run`. A pull request opened
+  with `GITHUB_TOKEN` would start no checks of its own and wait for the
+  scheduled sweep. Keep that split: the job that can push must never run
   upstream code.
 - Build and Validate (`build-and-validate.yml`): pull requests, pushes to
   main and dispatch. Lints, unit tests, patches against upstream main and dev
@@ -66,10 +70,14 @@ These run unattended; nothing needs a person unless a run fails.
   bumps are booted before they merge.
 - Automation Auto Merge (04:05 UTC, and after Build and Validate) merges
   Dependabot and bundle sync pull requests once Build and Validate has passed
-  for the head revision, ahead of the image run. Sync pull requests are
-  rebase-merged so netspeedybot stays the commit author; a squash would make
-  `github-actions[bot]` the author. Dependabot pull requests are squashed.
-  Before either merge it runs `automated-only.sh --commit` on every commit the
+  for the head revision, ahead of the image run. Both are squash-merged, and a
+  squash commit is authored by whoever opened the pull request, so a sync lands
+  on main as netspeedybot's and GitHub signs it. It takes netspeedybot's pull
+  requests only from this repository's `automation/` branches, and approves
+  them with `GITHUB_TOKEN`, since netspeedybot can't approve its own. Never go
+  back to a rebase merge: GitHub rewrites the commit unsigned, and the bot
+  check then reads it as a person's (`60154601`, bundle sync #64).
+  Before merging it runs `automated-only.sh --commit` on every commit the
   branch adds (`.github/scripts/automated-pr.sh`), and leaves a pull request
   with anyone else's commit on it for a person, naming the commit in the run's
   summary.
