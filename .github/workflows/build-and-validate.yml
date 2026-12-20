@@ -7,8 +7,6 @@ on:
   push:
     branches:
       - main
-  # Sync Deployment Bundle dispatches this on its pull request branch, because
-  # pull requests opened with GITHUB_TOKEN don't trigger pull_request runs.
   workflow_dispatch:
 
 permissions:

@@ -106,7 +106,7 @@ PY
     printf 'Image changes in `docker-compose.yml`:\n\n%s\n\n' "${image_changes}"
   fi
   printf '<details>\n<summary>Full diff</summary>\n\n```diff\n%s\n```\n\n</details>\n\n' "${full_diff}"
-  printf 'Build and Validate runs on this branch, and Automation Auto Merge rebases it onto main once that passes, which also starts an image run against the new bundle. Close it to skip this sync; the next run opens it again if upstream still differs.\n'
+  printf 'Build and Validate runs on this pull request, and Automation Auto Merge squash-merges it once that passes, which also starts an image run against the new bundle. Close it to skip this sync; the next run opens it again if upstream still differs.\n'
 } > "${output_dir}/pull-request.md"
 
 output "changed=true"
