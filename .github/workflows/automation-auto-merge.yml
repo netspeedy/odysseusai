@@ -454,3 +454,28 @@ jobs:
         run: |
           bash .github/scripts/automated-pr-issue.sh "${RUNNER_TEMP}/merge-sweep-clean" \
             "${RUNNER_TEMP}/merge-sweep-problems"
+
+  refresh:
+    name: Bring Dependabot Pull Requests Up to Date
+    if: |
+      github.event_name != 'workflow_run' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - name: Check out trusted main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Bring Dependabot pull requests behind main up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_AUTOMERGE_TOKEN: ${{ secrets.AUTOMATION_AUTOMERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/refresh-stale.sh
