@@ -21,6 +21,7 @@ concurrency:
 permissions:
   checks: read
   contents: write
+  issues: write
   pull-requests: write
   statuses: read
 
@@ -44,6 +45,12 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - name: Check out trusted main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
       - name: Identify candidate pull requests
         id: candidates
         env:
@@ -56,18 +63,59 @@ jobs:
         run: |
           set -euo pipefail
 
+          is_retryable_gh_error() {
+            case "$1" in
+              *"HTTP 5"*|*"No server is currently available"*|*"try resubmitting"*| \
+              *"Something went wrong while executing your query"*|*"TLS handshake timeout"*|*"i/o timeout"*| \
+              *"connection reset"*|*"connection refused"*|*"net/http: request canceled"*|*"EOF"*|*"rate limit"*)
+                return 0
+                ;;
+              *)
+                return 1
+                ;;
+            esac
+          }
+
+          gh_retry() {
+            local attempt delay max_attempts output status
+
+            attempt=1
+            delay=5
+            max_attempts=5
+
+            while true; do
+              if output="$("$@" 2>&1)"; then
+                printf '%s' "${output}"
+                return 0
+              else
+                status=$?
+              fi
+
+              if [ "${attempt}" -ge "${max_attempts}" ] || ! is_retryable_gh_error "${output}"; then
+                printf '%s\n' "${output}" >&2
+                return "${status}"
+              fi
+
+              printf 'GitHub API call failed transiently (attempt %s/%s), retrying in %ss: %s\n' \
+                "${attempt}" "${max_attempts}" "${delay}" "$(printf '%s' "${output}" | tail -n1)" >&2
+              sleep "${delay}"
+              attempt=$((attempt + 1))
+              delay=$((delay * 2))
+            done
+          }
+
           if [ "${EVENT_NAME}" = "workflow_run" ]; then
             prs="$(printf '%s\n' "${WORKFLOW_RUN_PULL_REQUESTS:-[]}" | jq -r '.[].number')"
             prs="$(printf '%s\n' "${prs}" | sed '/^$/d')"
             if [ -z "${prs}" ] && [ -n "${WORKFLOW_RUN_HEAD_BRANCH:-}" ]; then
               prs="$(
-                gh pr list --state open --head "${WORKFLOW_RUN_HEAD_BRANCH}" --json number,baseRefName \
+                gh_retry gh pr list --state open --head "${WORKFLOW_RUN_HEAD_BRANCH}" --json number,baseRefName \
                   --jq '.[] | select(.baseRefName == "'"${DEFAULT_BRANCH}"'") | .number'
               )"
             fi
           else
             prs="$(
-              gh pr list --state open --json number,author,baseRefName \
+              gh_retry gh pr list --state open --json number,author,baseRefName \
                 --jq '.[] | select(.baseRefName == "'"${DEFAULT_BRANCH}"'" and (.author.login == "dependabot[bot]" or .author.login == "dependabot" or .author.login == "app/dependabot" or .author.login == "app/github-actions" or .author.login == "github-actions" or .author.login == "github-actions[bot]")) | .number'
             )"
           fi
@@ -125,6 +173,17 @@ jobs:
             printf '%s' "$1" | sed 's/|/\\|/g'
           }
 
+          # A failed row goes in the issue the last step keeps (automated-pr-issue.sh).
+          summary_row() {
+            printf '| %s | %s | %s |\n' "$1" "$2" "$(escape_markdown "$3")" >> "${GITHUB_STEP_SUMMARY}"
+            if [ "$2" = failed ]; then
+              printf '::error::#%s failed: %s\n' "${pr_number}" "$(printf '%s' "$3" | sed 's/%/%25/g')"
+              printf '#%s: %s\n' "${pr_number}" "$3" >> "${RUNNER_TEMP}/merge-sweep-problems"
+            else
+              printf '#%s %s: %s\n' "${pr_number}" "$2" "$3"
+            fi
+          }
+
           latest_successful_run() {
             local workflow="$1"
             local head_sha="$2"
@@ -137,6 +196,70 @@ jobs:
               | head -n1
           }
 
+          # "<what happened> <url>" when a head's newest run of a workflow didn't pass and none passed or is still going.
+          failed_run() {
+            gh api "repos/${GH_REPO}/actions/runs?head_sha=$2&per_page=100" --jq '
+              [.workflow_runs[] | select(.name == "'"$1"'" and (.event == "pull_request" or .event == "workflow_dispatch"))]
+              | select(length > 0 and all(.[]; .status == "completed" and .conclusion != "success"))
+              | max_by(.id)
+              | ({failure: "failed", timed_out: "timed out", startup_failure: "failed to start",
+                  action_required: "is waiting for approval", cancelled: "was cancelled"}[.conclusion] // empty)
+                + " " + .html_url'
+          }
+
+          # On a refusal, logs what GitHub said and keeps it in merge_output.
+          merge_once() {
+            if merge_output="$(gh pr merge "${merge_method[@]}" --delete-branch --match-head-commit "${head_sha}" "${pr_number}" 2>&1)"; then
+              return 0
+            fi
+            printf 'GitHub refused to merge #%s:\n%s\n' "${pr_number}" "$(printf '%s\n' "${merge_output}" | sed 's/^/  /')"
+            return 1
+          }
+
+          # GitHub refuses a merge while it recomputes mergeability after another one moves main,
+          # so a refusal is judged by the pull request's state once that has settled.
+          classify_refusal() {
+            local state mergeable merge_state head view=''
+            for _ in 1 2 3 4 5 6; do
+              sleep 5
+              if ! view="$(gh pr view "${pr_number}" --json state,mergeable,mergeStateStatus,headRefOid 2>&1)"; then
+                printf 'Could not read #%s back: %s\n' "${pr_number}" "$(printf '%s' "${view}" | tail -n1)"
+                view=''
+              elif jq -e '.state != "OPEN" or .mergeable != "UNKNOWN"' >/dev/null 2>&1 <<<"${view}"; then
+                break
+              fi
+            done
+            if ! jq -e . >/dev/null 2>&1 <<<"${view}"; then
+              view='{}'
+            fi
+            state="$(jq -r '.state // "unreadable"' <<<"${view}")"
+            mergeable="$(jq -r '.mergeable // "unknown"' <<<"${view}")"
+            merge_state="$(jq -r '.mergeStateStatus // "unknown"' <<<"${view}")"
+            head="$(jq -r '.headRefOid // ""' <<<"${view}")"
+
+            if [ "${state}" = MERGED ]; then
+              refusal=merged
+              refusal_reason='The pull request is merged.'
+            elif [ "${state}" = OPEN ] && [ "${head}" != "${head_sha}" ]; then
+              refusal=deferred
+              refusal_reason='Its head moved after validation; the run for the new head merges it.'
+            elif [ "${state}" = OPEN ] && { [ "${mergeable}" = CONFLICTING ] || [ "${merge_state}" = DIRTY ]; }; then
+              refusal=deferred
+              refusal_reason='It conflicts with main now; Dependabot rebases it or its refresh rebuilds it on main, and the next run merges it.'
+            elif [ "${state}" = OPEN ] && [ "${mergeable}" = MERGEABLE ]; then
+              refusal=retry
+              refusal_reason=''
+            else
+              refusal=failed
+              refusal_reason="The pull request is ${state} (mergeable ${mergeable}, ${merge_state})."
+            fi
+          }
+
+          record_merge() {
+            merged=$((merged + 1))
+            summary_row "${link}" "merged (${merge_method[0]#--})" "${validation_detail}"
+          }
+
           {
             printf '## Automation Auto Merge\n\n'
             printf '| Pull Request | Result | Details |\n'
@@ -144,7 +267,9 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
           merged=0
+          deferred=0
           skipped=0
+          failed=0
 
           while IFS= read -r pr_number; do
             [ -n "${pr_number}" ] || continue
@@ -160,12 +285,13 @@ jobs:
 
             if [ "${pr_json}" = "null" ]; then
               skipped=$((skipped + 1))
-              printf '| #%s | skipped | Pull request no longer exists. |\n' "${pr_number}" >> "${GITHUB_STEP_SUMMARY}"
+              summary_row "#${pr_number}" skipped "Pull request no longer exists."
               continue
             fi
 
             title="$(jq -r '.title' <<<"${pr_json}")"
             url="$(jq -r '.url' <<<"${pr_json}")"
+            link="[#${pr_number}](${url})"
             author="$(jq -r '.author.login // ""' <<<"${pr_json}")"
             state="$(jq -r '.state' <<<"${pr_json}")"
             draft="$(jq -r '.isDraft' <<<"${pr_json}")"
@@ -188,63 +314,143 @@ jobs:
                 ;;
               *)
                 skipped=$((skipped + 1))
-                printf '| [#%s](%s) | skipped | Not an allowed automation pull request. |\n' "${pr_number}" "${url}" >> "${GITHUB_STEP_SUMMARY}"
+                summary_row "${link}" skipped "Not an allowed automation pull request."
                 continue
                 ;;
             esac
 
             if [ "${state}" != "OPEN" ] || [ "${draft}" != "false" ] || [ "${base_ref}" != "${DEFAULT_BRANCH}" ]; then
               skipped=$((skipped + 1))
-              printf "| [#%s](%s) | skipped | Not an open, ready pull request against \`%s\`. |\n" "${pr_number}" "${url}" "${DEFAULT_BRANCH}" >> "${GITHUB_STEP_SUMMARY}"
+              summary_row "${link}" skipped "Not an open, ready pull request against \`${DEFAULT_BRANCH}\`."
               continue
             fi
 
             if [ "${mergeable}" = "CONFLICTING" ] || [ "${merge_state_status}" = "DIRTY" ]; then
               skipped=$((skipped + 1))
-              printf '| [#%s](%s) | skipped | Merge conflicts need manual attention. |\n' "${pr_number}" "${url}" >> "${GITHUB_STEP_SUMMARY}"
+              summary_row "${link}" skipped "It conflicts with main; Dependabot rebases it or its refresh rebuilds it on main, and the next run merges it."
               continue
             fi
 
             if [ -z "${head_sha}" ]; then
               skipped=$((skipped + 1))
-              printf '| [#%s](%s) | skipped | Could not resolve the current PR head SHA. |\n' "${pr_number}" "${url}" >> "${GITHUB_STEP_SUMMARY}"
+              summary_row "${link}" skipped "Could not resolve the current PR head SHA."
               continue
             fi
 
             if [ "${EVENT_NAME}" = "workflow_run" ]; then
               if [ "${TRIGGERING_HEAD_SHA:-}" != "${head_sha}" ]; then
                 skipped=$((skipped + 1))
-                printf '| [#%s](%s) | skipped | The successful run was for an older PR head revision. |\n' "${pr_number}" "${url}" >> "${GITHUB_STEP_SUMMARY}"
+                summary_row "${link}" skipped "The successful run was for an older PR head revision."
                 continue
               fi
               validation_detail='Build and Validate passed for the current head revision.'
             else
               validation_run="$(latest_successful_run "Build and Validate" "${head_sha}")"
               if [ -z "${validation_run}" ]; then
+                failure="$(failed_run "Build and Validate" "${head_sha}")"
+                if [ -n "${failure}" ]; then
+                  failed=$((failed + 1))
+                  summary_row "${link}" failed "Build and Validate ${failure% *} on its current head ${head_sha:0:7}, so it isn't merged: ${failure##* }"
+                  continue
+                fi
                 skipped=$((skipped + 1))
-                printf '| [#%s](%s) | skipped | No successful Build and Validate run for the current head revision. |\n' "${pr_number}" "${url}" >> "${GITHUB_STEP_SUMMARY}"
+                summary_row "${link}" skipped "No successful Build and Validate run for the current head revision."
                 continue
               fi
               validation_url="$(printf '%s' "${validation_run}" | base64 --decode | jq -r '.url // ""')"
               validation_detail="Verified against Build and Validate run ${validation_url}."
             fi
 
-            if [ "${review_decision}" != "APPROVED" ]; then
-              gh pr review "${pr_number}" --approve --body "Approved automatically after Build and Validate passed." || true
+            # A squash or rebase would land a person's commit on the branch as the bot's.
+            check=0
+            verdict="$(bash .github/scripts/automated-pr.sh "${DEFAULT_BRANCH}" "${head_sha}" 2>&1)" || check=$?
+            if [ "${check}" -gt 1 ]; then
+              failed=$((failed + 1))
+              summary_row "${link}" failed "Couldn't check its commits, so it wasn't merged: ${verdict}"
+              continue
+            fi
+            printf '#%s\n' "${pr_number}" >> "${RUNNER_TEMP}/merge-sweep-clean"
+            if [ "${check}" -eq 1 ]; then
+              skipped=$((skipped + 1))
+              summary_row "${link}" skipped "Left for a person to review and merge: ${verdict}"
+              continue
             fi
 
-            if merge_output="$(gh pr merge "${merge_method[@]}" --delete-branch --match-head-commit "${head_sha}" "${pr_number}" 2>&1)"; then
-              merged=$((merged + 1))
-              printf '| [#%s](%s) | merged (%s) | %s |\n' "${pr_number}" "${url}" "${merge_method[0]#--}" "$(escape_markdown "${validation_detail}")" >> "${GITHUB_STEP_SUMMARY}"
-            else
-              skipped=$((skipped + 1))
-              printf '| [#%s](%s) | skipped | %s |\n' "${pr_number}" "${url}" "$(escape_markdown "$(printf '%s' "${merge_output}" | tail -n1)")" >> "${GITHUB_STEP_SUMMARY}"
+            if [ "${review_decision}" != "APPROVED" ]; then
+              if ! approval_output="$(gh pr review "${pr_number}" --approve --body "Approved automatically after Build and Validate passed." 2>&1)"; then
+                # A repository that doesn't let GITHUB_TOKEN approve pull requests is set up that way.
+                if ! grep -Fq 'GitHub Actions is not permitted to approve pull requests' <<<"${approval_output}"; then
+                  printf '::warning::Could not approve #%s: %s\n' "${pr_number}" "$(tail -n1 <<<"${approval_output}")"
+                  printf "#%s: Couldn't approve it before merging: %s\n" "${pr_number}" "$(tail -n1 <<<"${approval_output}")" \
+                    >> "${RUNNER_TEMP}/merge-sweep-problems"
+                fi
+              fi
             fi
+
+            if merge_once; then
+              record_merge
+              continue
+            fi
+
+            if grep -Fq 'without workflows permission' <<<"${merge_output}"; then
+              if [ -n "${AUTOMATION_AUTOMERGE_TOKEN:-}" ]; then
+                failed=$((failed + 1))
+                summary_row "${link}" failed "GitHub refused the merge because AUTOMATION_AUTOMERGE_TOKEN lacks Workflows write access, which this PR needs."
+              else
+                failed=$((failed + 1))
+                summary_row "${link}" failed "This PR changes workflow files, which GITHUB_TOKEN can't merge. Add the AUTOMATION_AUTOMERGE_TOKEN repository secret."
+              fi
+              continue
+            fi
+
+            classify_refusal
+            if [ "${refusal}" = retry ]; then
+              if merge_once; then
+                record_merge
+                continue
+              fi
+              classify_refusal
+              if [ "${refusal}" = retry ]; then
+                refusal=failed
+                refusal_reason='GitHub refused it twice while it was open and mergeable at the validated head.'
+              fi
+            fi
+
+            said="GitHub said: $(printf '%s' "${merge_output}" | tail -n1)"
+            case "${refusal}" in
+              merged)
+                merged=$((merged + 1))
+                summary_row "${link}" merged "${refusal_reason} ${said}"
+                ;;
+              deferred)
+                deferred=$((deferred + 1))
+                summary_row "${link}" deferred "${refusal_reason} ${said}"
+                ;;
+              *)
+                failed=$((failed + 1))
+                summary_row "${link}" failed "${refusal_reason} ${said}"
+                ;;
+            esac
           done <<< "${CANDIDATE_PRS}"
 
-          printf '\nMerged: %s\n\nSkipped: %s\n' "${merged}" "${skipped}" >> "${GITHUB_STEP_SUMMARY}"
+          printf '\nMerged: %s\n\nDeferred: %s\n\nSkipped: %s\n\nFailed: %s\n' "${merged}" "${deferred}" "${skipped}" "${failed}" >> "${GITHUB_STEP_SUMMARY}"
+          printf 'Merged %s, deferred %s, skipped %s, failed %s.\n' "${merged}" "${deferred}" "${skipped}" "${failed}"
+
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
+          fi
 
       - name: Report when no candidate pull requests were found
         if: steps.candidates.outputs.count == '0'
         run: |
           printf '## Automation Auto Merge\n\nNo open automation pull requests matched this run.\n' >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Report what needs attention
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          bash .github/scripts/automated-pr-issue.sh "${RUNNER_TEMP}/merge-sweep-clean" \
+            "${RUNNER_TEMP}/merge-sweep-problems"

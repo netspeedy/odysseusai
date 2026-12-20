@@ -20,6 +20,7 @@ concurrency:
 env:
   SYNC_BRANCH: automation/sync-deployment-bundle
   UPSTREAM_REPOSITORY: odysseus-dev/odysseus
+  DOCKER_HUB_MIRROR: https://mirror.gcr.io
 
 jobs:
   sync:
@@ -57,6 +58,19 @@ jobs:
       - name: Validate deployment bundle
         working-directory: packaging
         run: .github/scripts/validate-bundle.sh
+
+      - name: Use the Docker Hub mirror
+        id: docker-hub-mirror
+        if: env.DOCKER_HUB_MIRROR != ''
+        run: |
+          { sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}'; } |
+            jq --arg mirror "${DOCKER_HUB_MIRROR}" '."registry-mirrors" = [$mirror]' > "${RUNNER_TEMP}/daemon.json"
+          sudo install -m 0644 "${RUNNER_TEMP}/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          # Docker sends the runner's Docker Hub login to the mirror as well, and the mirror refuses it.
+          docker logout
+          docker info --format 'Docker Hub mirrors: {{.RegistryConfig.Mirrors}}'
+          printf 'buildkitd-config<<EOF\n[registry."docker.io"]\n  mirrors = ["%s"]\nEOF\n' "${DOCKER_HUB_MIRROR#https://}" >> "${GITHUB_OUTPUT}"
 
       - name: Smoke test synchronized SearXNG
         working-directory: packaging
@@ -107,17 +121,20 @@ jobs:
       - name: Apply synchronized bundle
         run: .github/scripts/apply-bundle-sync.sh "${RUNNER_TEMP}/bundle"
 
+      # GitHub makes the commit through github-commit.sh as the automerge token's account,
+      # netspeedybot, so the merge sweep's per-commit check passes it.
       - name: Create pull request
         id: pr
-        uses: peter-evans/create-pull-request@v8
-        with:
-          branch: ${{ env.SYNC_BRANCH }}
-          author: netspeedybot <45371234+netspeedybot@users.noreply.github.com>
-          committer: netspeedybot <45371234+netspeedybot@users.noreply.github.com>
-          commit-message: ${{ needs.sync.outputs.title }}
-          title: ${{ needs.sync.outputs.title }}
-          body-path: ${{ runner.temp }}/bundle/pull-request.md
-          delete-branch: true
+        env:
+          BRANCH_TOKEN: ${{ secrets.AUTOMATION_AUTOMERGE_TOKEN }}
+          PR_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ needs.sync.outputs.title }}
+        run: |
+          # shellcheck source=.github/scripts/lib/bundle.sh
+          source .github/scripts/lib/bundle.sh
+          bash .github/scripts/open-automation-pr.sh "${SYNC_BRANCH}" "${TITLE}" \
+            "${RUNNER_TEMP}/bundle/pull-request.md" '' "${bundle_files[@]}"
 
       # A pull request opened with GITHUB_TOKEN doesn't trigger pull_request
       # workflows, so Build and Validate is dispatched on the branch instead.

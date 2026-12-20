@@ -41,14 +41,14 @@ trap cleanup EXIT
 mkdir -p "${APP_DATA_DIR}" "${APP_LOGS_DIR}"
 retry 4 "${compose[@]}" pull --quiet searxng
 "${compose[@]}" run --rm --no-deps --pull missing --user root \
-  --entrypoint /bin/sh searxng -c '
+  --cap-add DAC_OVERRIDE --entrypoint /bin/sh searxng -c '
 cat > /etc/searxng/settings.yml <<"EOF"
 use_default_settings: true
 server:
   limiter: true
   secret_key: "odysseus-upgrade-test-secret"
 EOF
-rm -f /etc/searxng/limiter.toml
+: > /etc/searxng/limiter.toml
 '
 "${compose[@]}" up --detach --no-build searxng
 
@@ -77,8 +77,9 @@ if [ "${healthy}" != "true" ]; then
   exit 1
 fi
 
+# shellcheck disable=SC2016
 "${compose[@]}" exec -T searxng sh -eu -c '
-grep -Fqx "# odysseusai-searxng-profile-v2" /etc/searxng/settings.yml
+grep -Fqx "# odysseusai-searxng-profile-v3${SEARXNG_CONTACT_URL:++contact}" /etc/searxng/settings.yml
 grep -Fqx "  secret_key: \"odysseus-upgrade-test-secret\"" /etc/searxng/settings.yml
 test -s /etc/searxng/limiter.toml
 '

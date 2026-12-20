@@ -34,9 +34,10 @@ trap 'rm -f "${compose_tmp}" "${env_tmp}" "${settings_tmp}"' EXIT
 
 awk '
   BEGIN {
-    print "# odysseusai-searxng-profile-v2"
+    print "# odysseusai-searxng-profile-v3"
   }
 
+  # The Compose entrypoint drops the tagged engines when SEARXNG_CONTACT_URL is set.
   $0 == "use_default_settings: true" {
     print "use_default_settings:"
     print "  engines:"
@@ -45,6 +46,8 @@ awk '
     print "      - radio browser"
     print "      - torch"
     print "      - wikidata"
+    print "      - openstreetmap  # needs SEARXNG_CONTACT_URL"
+    print "      - wikipedia  # needs SEARXNG_CONTACT_URL"
     defaults_replacements++
     next
   }
@@ -75,6 +78,56 @@ awk '
     print "    # commit pin with ODYSSEUS_IMAGE_TAG in .env, using upstream'"'"'s tag names."
     print "    image: ghcr.io/netspeedy/odysseusai:${ODYSSEUS_IMAGE_TAG:-latest}"
     odysseus_replacements++
+  }
+
+  function print_settings_check() {
+    print "        profile_marker=\"# odysseusai-searxng-profile-v3\""
+    print "        if [ -n \"$${SEARXNG_CONTACT_URL:-}\" ]; then"
+    print "          profile_marker=\"$$profile_marker+contact\""
+    print "        fi"
+    print "        if [ ! -s /etc/searxng/settings.yml ] || ! grep -Fqx \"$$profile_marker\" /etc/searxng/settings.yml; then"
+  }
+
+  function print_secret_reuse() {
+    print "          if [ -z \"$$secret\" ] && [ -s /etc/searxng/settings.yml ]; then"
+    print "            secret=\"$$(grep -m 1 secret_key: /etc/searxng/settings.yml | cut -d\\\" -f 2)\""
+    print "          fi"
+  }
+
+  function print_settings_render(target) {
+    print "          if [ -n \"$${SEARXNG_CONTACT_URL:-}\" ]; then"
+    print "            sed -e \"1s|.*|$$profile_marker|\" -e '"'"'/# needs SEARXNG_CONTACT_URL$$/d'"'"' /tmp/searxng-settings.yml.template"
+    print "          else"
+    print "            cat /tmp/searxng-settings.yml.template"
+    print "          fi | sed \"s|__SEARXNG_SECRET__|$$secret|g\" > " target
+  }
+
+  # Newer upstream Compose files run docker/searxng/bootstrap.py as the service
+  # user instead of a shell wrapper. The bundle swaps it for its own wrapper,
+  # so the profile, secret and contact handling stay the same and no file is
+  # added.
+  function print_searxng_wrapper() {
+    print "    entrypoint:"
+    print "      - /bin/sh"
+    print "      - -c"
+    print "      - |"
+    print "        set -eu"
+    print "        # Files are replaced rather than overwritten, since earlier versions wrote them as root."
+    print_settings_check()
+    print "          secret=\"$${SEARXNG_SECRET:-}\""
+    print_secret_reuse()
+    print "          if [ -z \"$$secret\" ]; then"
+    print "            secret=\"$$(python -c '"'"'import secrets; print(secrets.token_urlsafe(48))'"'"')\""
+    print "          fi"
+    print_settings_render("/etc/searxng/settings.yml.new")
+    print "          mv -f /etc/searxng/settings.yml.new /etc/searxng/settings.yml"
+    print "        fi"
+    print "        # Advisory: SearXNG reports anything the migration leaves wrong."
+    print "        /usr/local/searxng/.venv/bin/python -I /tmp/migrate-searxng-settings.py /etc/searxng/settings.yml || true"
+    print "        cp /tmp/searxng-limiter.toml.template /etc/searxng/limiter.toml.new"
+    print "        mv -f /etc/searxng/limiter.toml.new /etc/searxng/limiter.toml"
+    print "        exec /usr/local/searxng/entrypoint.sh"
+    searxng_wrapper_replacements++
   }
 
   /^  odysseus:$/ {
@@ -155,18 +208,31 @@ awk '
     next
   }
 
+  in_searxng && $0 == "    entrypoint: [\"/usr/local/searxng/.venv/bin/python\", \"-I\", \"/tmp/searxng-bootstrap.py\"]" {
+    print_searxng_wrapper()
+    next
+  }
+
+  in_searxng && $0 == "      - ./docker/searxng/bootstrap.py:/tmp/searxng-bootstrap.py:ro,z" {
+    bootstrap_mount_removals++
+    next
+  }
+
   in_searxng && /^        if \[ ! -s \/etc\/searxng\/settings\.yml \] \|\| grep -q .* \/etc\/searxng\/settings\.yml; then$/ {
-    print "        profile_marker=\"# odysseusai-searxng-profile-v2\""
-    print "        if [ ! -s /etc/searxng/settings.yml ] || ! grep -Fqx \"$$profile_marker\" /etc/searxng/settings.yml; then"
+    print_settings_check()
     settings_init_replacements++
+    next
+  }
+
+  in_searxng && $0 == "          sed \"s|__SEARXNG_SECRET__|$$secret|g\" /tmp/searxng-settings.yml.template > /etc/searxng/settings.yml" {
+    print_settings_render("/etc/searxng/settings.yml")
+    settings_render_replacements++
     next
   }
 
   in_searxng && /^          secret="\$\$\{SEARXNG_SECRET:-\}"$/ {
     print
-    print "          if [ -z \"$$secret\" ] && [ -s /etc/searxng/settings.yml ]; then"
-    print "            secret=\"$$(grep -m 1 secret_key: /etc/searxng/settings.yml | cut -d\\\" -f 2)\""
-    print "          fi"
+    print_secret_reuse()
     secret_preserve_replacements++
     next
   }
@@ -183,7 +249,14 @@ awk '
     next
   }
 
-  in_searxng && /^      test: \["CMD-SHELL", "python -c .*localhost:8080.*"\]$/ {
+  in_searxng && /^      - SEARXNG_SECRET=\$\{SEARXNG_SECRET:-\}$/ {
+    print
+    print "      - SEARXNG_CONTACT_URL=${SEARXNG_CONTACT_URL:-}"
+    contact_env_replacements++
+    next
+  }
+
+  in_searxng && /^      test: \["CMD-SHELL", "[^"]*python -c .*(localhost|127\.0\.0\.1):8080.*"\]$/ {
     print "      test: [\"CMD-SHELL\", \"wget --quiet --spider --header=X-Real-IP:127.0.0.1 http://localhost:8080/\"]"
     healthcheck_replacements++
     next
@@ -192,13 +265,24 @@ awk '
   { print }
 
   END {
+    shell_wrapper = settings_init_replacements == 1 \
+      && settings_render_replacements == 1 \
+      && secret_preserve_replacements == 1 \
+      && limiter_init_replacements == 1 \
+      && !searxng_wrapper_replacements \
+      && !bootstrap_mount_removals
+    bootstrap = searxng_wrapper_replacements == 1 \
+      && bootstrap_mount_removals == 1 \
+      && !settings_init_replacements \
+      && !settings_render_replacements \
+      && !secret_preserve_replacements \
+      && !limiter_init_replacements
     if (odysseus_replacements != 1 \
         || searxng_image_replacements != 1 \
         || searxng_engines_replacements != 1 \
-        || settings_init_replacements != 1 \
-        || secret_preserve_replacements != 1 \
-        || limiter_init_replacements != 1 \
+        || !(shell_wrapper || bootstrap) \
         || limiter_mount_replacements != 1 \
+        || contact_env_replacements != 1 \
         || healthcheck_replacements != 1) {
       print "Unable to apply the Compose packaging overrides cleanly" > "/dev/stderr"
       exit 1
@@ -223,6 +307,11 @@ mv "${compose_tmp}" "${target_dir}/docker-compose.yml"
   echo
   echo "# Reliable engines for the bundled SearXNG release."
   echo "SEARXNG_GENERAL_ENGINES=bing,duckduckgo"
+  echo
+  echo "# Your contact as SearXNG's operator, a URL or mailto: address. SearXNG adds it"
+  echo "# to the User-Agent it sends to Wikipedia and some other sites, and its Wikipedia"
+  echo "# and OpenStreetMap engines stay off until you set it."
+  echo "# SEARXNG_CONTACT_URL=mailto:you@example.com"
   echo
   cat "${upstream_dir}/.env.example"
 } > "${env_tmp}"

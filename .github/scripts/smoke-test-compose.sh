@@ -66,14 +66,14 @@ if ! grep -Fxq "${image_ref}" <<< "${resolved_images}"; then
 fi
 
 "${compose[@]}" run --rm --no-deps --pull "${run_pull}" --user root \
-  --entrypoint /bin/sh searxng -c '
+  --cap-add DAC_OVERRIDE --entrypoint /bin/sh searxng -c '
 cat > /etc/searxng/settings.yml <<"EOF"
 use_default_settings: true
 server:
   limiter: true
   secret_key: "odysseus-upgrade-test-secret"
 EOF
-rm -f /etc/searxng/limiter.toml
+: > /etc/searxng/limiter.toml
 '
 "${compose[@]}" up --detach --pull "${run_pull}" --no-build
 
@@ -122,8 +122,9 @@ if [ "$(docker inspect --format '{{.State.Health.Status}}' "${searxng_container}
   exit 1
 fi
 
+# shellcheck disable=SC2016
 "${compose[@]}" exec -T searxng sh -eu -c '
-grep -Fqx "# odysseusai-searxng-profile-v2" /etc/searxng/settings.yml
+grep -Fqx "# odysseusai-searxng-profile-v3${SEARXNG_CONTACT_URL:++contact}" /etc/searxng/settings.yml
 grep -Fqx "  secret_key: \"odysseus-upgrade-test-secret\"" /etc/searxng/settings.yml
 test -s /etc/searxng/limiter.toml
 '

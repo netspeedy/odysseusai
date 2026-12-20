@@ -18,6 +18,16 @@ temporary build context.
   which moves the third-party image pins in `docker-compose.yml`;
   `compose_pins.py` keeps a pin of ours through the sync when it is at least
   as new as upstream's.
+- The sync accepts both SearXNG entrypoints upstream has: main's shell
+  wrapper, which it patches line by line, and dev's
+  `docker/searxng/bootstrap.py`, which runs as the service user with no
+  capabilities. For the bootstrap it writes the same wrapper itself, replacing
+  files by rename because an existing volume's files may be root's, and drops
+  the bootstrap mount, so the bundle's files and SearXNG behaviour stay the
+  same when main picks it up. Once upstream main has the bootstrap, remove
+  the shell-wrapper rules. The smoke tests' seed runs as root with
+  `DAC_OVERRIDE` for the same reason: it has to write into a volume owned by
+  the service user.
 - Packaging patches are `.github/patches/NNNN-name.patch`, applied in order to
   a fresh upstream checkout. Dependency pins are
   `.github/constraints/requirements.txt`. Both are fingerprinted into the image
@@ -42,7 +52,10 @@ These run unattended; nothing needs a person unless a run fails.
   second job applies only the allowlisted files and opens or updates one pull
   request on `automation/sync-deployment-bundle`, authored as `netspeedybot`,
   listing the upstream commit, the changed files and any image pin changes.
-  Keep that split: the job that can push must never run upstream code.
+  GitHub makes that commit through `github-commit.sh`
+  (`open-automation-pr.sh`) with `AUTOMATION_AUTOMERGE_TOKEN`, so it's signed
+  as netspeedybot's. Keep that split: the job that can push must never run
+  upstream code.
 - Build and Validate (`build-and-validate.yml`): pull requests, pushes to
   main and dispatch. Lints, unit tests, patches against upstream main and dev
   together with upstream's tests for the patched code, and the bundle checks,
@@ -53,6 +66,18 @@ These run unattended; nothing needs a person unless a run fails.
   for the head revision, ahead of the image run. Sync pull requests are
   rebase-merged so netspeedybot stays the commit author; a squash would make
   `github-actions[bot]` the author. Dependabot pull requests are squashed.
+  Before either merge it runs `automated-only.sh --commit` on every commit the
+  branch adds (`.github/scripts/automated-pr.sh`), and leaves a pull request
+  with anyone else's commit on it for a person, naming the commit in the run's
+  summary.
+  Anything else that needs a person (a pull request whose newest Build and
+  Validate run for its head failed, timed out or was cancelled, with none
+  passing or still going; a check that can't run because GitHub doesn't list
+  or serve the commits or gives no verdict on one; a merge or approval GitHub
+  refuses; or a run that fails) goes in the issue "The merge
+  sweep needs attention", which the run's last step opens or adds to
+  (`.github/scripts/automated-pr-issue.sh`) and which closes itself once every
+  pull request it names has merged, been closed or gone through a run cleanly.
   It merges with `AUTOMATION_AUTOMERGE_TOKEN`, whose merges start push
   workflows, so a merged sync or pin bump that touches `docker-compose.yml`
   or `config/searxng/` goes straight into an image run against the new
@@ -102,6 +127,16 @@ These run unattended; nothing needs a person unless a run fails.
 - Registry and network calls retry: use `registry_output` in
   `image_pipeline.py` and `retry` from `.github/scripts/lib/retry.sh`. A
   registry error must never be read as "tag not published".
+- Docker Hub refuses GitHub's runners often enough to break the pipeline, so
+  every job that reaches it (the actionlint image, the Compose smoke tests,
+  the base image lookups in planning and every Buildx job) starts with the
+  "Use the Docker Hub mirror" step. It points dockerd at `DOCKER_HUB_MIRROR`
+  (mirror.gcr.io, in each workflow's `env`) and logs out of Docker Hub, and
+  setup-buildx takes its `buildkitd-config` output, which is also how
+  `imagetools inspect` reaches the mirror. Anything the mirror can't serve
+  still comes from Docker Hub, and an empty `DOCKER_HUB_MIRROR` turns the step
+  off. Copy it unchanged into any new job that pulls from Docker Hub, before
+  setup-buildx.
 - Workflows declare least-privilege permissions per job; the repository default
   token is read-only. Pin actions to major versions (`@v7`). setup-uv
   publishes no major tags, so it's pinned to its exact release and Dependabot
