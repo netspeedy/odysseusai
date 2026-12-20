@@ -55,6 +55,11 @@ jobs:
         working-directory: packaging
         run: .github/scripts/sync-upstream-runtime.sh ../upstream .
 
+      # Before the checks, so a new SearXNG is validated and booted before the pull request opens.
+      - name: Move SearXNG to its newest release
+        working-directory: packaging
+        run: python3 .github/scripts/searxng_pin.py docker-compose.yml
+
       - name: Validate deployment bundle
         working-directory: packaging
         run: .github/scripts/validate-bundle.sh

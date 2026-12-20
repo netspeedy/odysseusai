@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Keep the bundle's third-party image pins when they are newer than upstream's.
 
-Dependabot bumps the ChromaDB, SearXNG and ntfy pins in docker-compose.yml, and
-the nightly sync regenerates that file from upstream, which doesn't keep its
-Compose pins current. Without this step every sync would revert those bumps.
+Dependabot bumps the ChromaDB and ntfy pins in docker-compose.yml,
+searxng_pin.py moves SearXNG's, and the nightly sync regenerates that file from
+upstream, which doesn't keep its Compose pins current. Without this step every
+sync would revert those pins.
 """
 
 from __future__ import annotations

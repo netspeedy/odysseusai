@@ -201,8 +201,8 @@ awk '
 
   in_searxng && /^    image: (docker\.io\/)?searxng\/searxng:/ {
     print "    # Pinned by tag and digest: odysseus waits on this healthcheck, so a broken"
-    print "    # SearXNG release stops the whole app. Dependabot proposes new releases, and"
-    print "    # the bundle checks boot the full stack for a real search before one merges."
+    print "    # SearXNG release stops the whole app. The nightly bundle sync proposes new"
+    print "    # releases, and the full stack boots for a real search before one merges."
     print
     searxng_image_replacements++
     next
@@ -290,7 +290,7 @@ awk '
   }
 ' "${upstream_dir}/docker-compose.yml" > "${compose_tmp}"
 
-# Upstream doesn't keep its Compose pins current and Dependabot keeps ours, so
+# Upstream doesn't keep its Compose pins current and we keep ours, so
 # a pin of ours that is at least as new as upstream's survives the sync.
 if [ -f "${target_dir}/docker-compose.yml" ]; then
   python3 "${scripts_dir}/compose_pins.py" \

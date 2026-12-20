@@ -14,6 +14,9 @@ updates:
       cronjob: "0 3 * * *"
       timezone: Europe/London
     open-pull-requests-limit: 5
+    ignore:
+      # The nightly bundle sync moves SearXNG: once on a tag whose hash is all digits, Dependabot ignores the rest.
+      - dependency-name: searxng/searxng
     commit-message:
       prefix: deps
 
