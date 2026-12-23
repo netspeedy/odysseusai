@@ -117,7 +117,7 @@ jobs:
           else
             prs="$(
               gh_retry gh pr list --state open --json number,author,baseRefName,headRefName,isCrossRepository \
-                --jq '.[] | select(.baseRefName == "'"${DEFAULT_BRANCH}"'" and (.author.login == "dependabot[bot]" or .author.login == "dependabot" or .author.login == "app/dependabot" or ((.author.login == "netspeedybot" or .author.login == "netspeedy[bot]" or .author.login == "app/netspeedy") and (.headRefName | startswith("automation/")) and (.isCrossRepository | not)))) | .number'
+                --jq '.[] | select(.baseRefName == "'"${DEFAULT_BRANCH}"'" and (.author.login == "dependabot[bot]" or .author.login == "dependabot" or .author.login == "app/dependabot" or ((.author.login == "netspeedybot" or .author.login == "netspeedy[bot]" or .author.login == "netspeedy" or .author.login == "app/netspeedy") and (.headRefName | startswith("automation/")) and (.isCrossRepository | not)))) | .number'
             )"
           fi
 
@@ -323,7 +323,7 @@ jobs:
             reviewer="${GH_TOKEN}"
             case "${author}" in
               dependabot\[bot\] | dependabot | app/dependabot) ;;
-              netspeedybot | netspeedy\[bot\] | app/netspeedy)
+              netspeedybot | netspeedy\[bot\] | netspeedy | app/netspeedy)
                 if [ "${cross_repository}" != false ] || [[ "${head_ref}" != automation/* ]]; then
                   skipped=$((skipped + 1))
                   summary_row "${link}" skipped "Not an allowed automation pull request."
