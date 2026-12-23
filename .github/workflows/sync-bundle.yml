@@ -100,10 +100,14 @@ jobs:
     needs: sync
     if: needs.sync.outputs.changed == 'true'
     runs-on: ubuntu-24.04
+    # The release Environment holds the netspeedy App's key, and only main may use it.
+    environment:
+      name: release
+      deployment: false
     timeout-minutes: 10
 
     # Runs no upstream code: it copies the allowlisted bundle files and opens or
-    # updates one pull request as netspeedybot.
+    # updates one pull request as netspeedy[bot].
     steps:
       - name: Checkout deployment repository
         uses: actions/checkout@v7
@@ -119,12 +123,25 @@ jobs:
       - name: Apply synchronized bundle
         run: .github/scripts/apply-bundle-sync.sh "${RUNNER_TEMP}/bundle"
 
-      # With the automerge token, GitHub signs the commit as netspeedybot's and the
+      # With the App's token, GitHub signs the commit as netspeedy[bot]'s and the
       # pull request starts its own checks, whose success wakes the merge sweep.
+      - name: Mint the App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: Iv23li3yFK9Ms8wy1XPh
+          private-key: ${{ secrets.NETSPEEDY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-actions: read
+          permission-checks: read
+          permission-statuses: read
+
       - name: Create pull request
         env:
-          BRANCH_TOKEN: ${{ secrets.AUTOMATION_AUTOMERGE_TOKEN }}
-          PR_TOKEN: ${{ secrets.AUTOMATION_AUTOMERGE_TOKEN }}
+          BRANCH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: ${{ needs.sync.outputs.title }}
         run: |
