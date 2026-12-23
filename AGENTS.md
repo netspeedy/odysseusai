@@ -53,11 +53,12 @@ These run unattended; nothing needs a person unless a run fails.
   to its newest release, renders every Compose file combination
   `.env.example` documents and smoke-tests SearXNG, then a
   second job applies only the allowlisted files and opens or updates one pull
-  request on `automation/sync-deployment-bundle`, authored as `netspeedybot`,
+  request on `automation/sync-deployment-bundle`, authored as `netspeedy[bot]`,
   listing the upstream commit, the changed files and any image pin changes.
-  `open-automation-pr.sh` does both with `AUTOMATION_AUTOMERGE_TOKEN`: GitHub
-  makes the commit through `github-commit.sh`, so it's signed as
-  netspeedybot's, and the pull request is netspeedybot's, so its own
+  `open-automation-pr.sh` does both with a token the job mints from the
+  netspeedy GitHub App's key (`NETSPEEDY_APP_PRIVATE_KEY`, in the `release`
+  Environment): GitHub makes the commit through `github-commit.sh`, so it's
+  signed as netspeedy[bot]'s, and the pull request is the App's, so its own
   `pull_request` Build and Validate run starts straight away and, once it
   passes, wakes the merge sweep through `workflow_run`. A pull request opened
   with `GITHUB_TOKEN` would start no checks of its own and wait for the
@@ -72,9 +73,10 @@ These run unattended; nothing needs a person unless a run fails.
   Dependabot and bundle sync pull requests once Build and Validate has passed
   for the head revision, ahead of the image run. Both are squash-merged, and a
   squash commit is authored by whoever opened the pull request, so a sync lands
-  on main as netspeedybot's and GitHub signs it. It takes netspeedybot's pull
-  requests only from this repository's `automation/` branches, and approves
-  them with `GITHUB_TOKEN`, since netspeedybot can't approve its own. Never go
+  on main as netspeedy[bot]'s and GitHub signs it. It takes the App's pull
+  requests (and netspeedybot's, from before the App) only from this
+  repository's `automation/` branches, and approves them with `GITHUB_TOKEN`,
+  since the App can't approve its own. Never go
   back to a rebase merge: GitHub rewrites the commit unsigned, and the bot
   check then reads it as a person's (`60154601`, bundle sync #64).
   Before merging it runs `automated-only.sh --commit` on every commit the
@@ -84,7 +86,7 @@ These run unattended; nothing needs a person unless a run fails.
   On its schedule and on dispatch, once the merges are done, it also merges
   main into every Dependabot pull request that has fallen behind
   (`refresh-stale.sh` and `refresh-from-main.sh`, byte-identical with cctx's
-  and access's), with `AUTOMATION_AUTOMERGE_TOKEN` so Build and Validate runs
+  and access's), with the App's token so Build and Validate runs
   again, marked `[dependabot skip]` so Dependabot keeps managing the branch.
   Dependabot rebases by itself only on a conflict, so without it a pull
   request that failed against an older main stays red: #51 did for a week in
@@ -97,7 +99,7 @@ These run unattended; nothing needs a person unless a run fails.
   sweep needs attention", which the run's last step opens or adds to
   (`.github/scripts/automated-pr-issue.sh`) and which closes itself once every
   pull request it names has merged, been closed or gone through a run cleanly.
-  It merges with `AUTOMATION_AUTOMERGE_TOKEN`, whose merges start push
+  It merges with the App's token, whose merges start push
   workflows, so a merged sync or pin bump that touches `docker-compose.yml`
   or `config/searxng/` goes straight into an image run against the new
   bundle.
@@ -131,11 +133,11 @@ These run unattended; nothing needs a person unless a run fails.
 
 ## Rules
 
-- Only people and `netspeedybot` appear in this repository's history.
-  Automated commits are authored as netspeedybot
-  (`45371234+netspeedybot@users.noreply.github.com`), never as
-  `github-actions[bot]` and never as a person who didn't write them. Nobody
-  commits as netspeedybot by hand.
+- Only people, `netspeedy[bot]` and, in older commits, `netspeedybot` appear
+  in this repository's history. Automated commits are authored as
+  netspeedy[bot] (`372500979+netspeedy[bot]@users.noreply.github.com`), the
+  netspeedy GitHub App, never as `github-actions[bot]` and never as a person
+  who didn't write them. Nobody uses the App's key by hand.
 - A patch must be a compatibility fix that upstream doesn't have, with the
   reason in the patch's own comments and in the README's "What the packaging
   changes" section. Features belong upstream. When upstream fixes something,
