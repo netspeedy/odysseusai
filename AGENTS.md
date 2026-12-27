@@ -78,7 +78,7 @@ These run unattended; nothing needs a person unless a run fails.
   repository's `automation/` branches, and approves them with `GITHUB_TOKEN`,
   since the App can't approve its own. Never go
   back to a rebase merge: GitHub rewrites the commit unsigned, and the bot
-  check then reads it as a person's (`60154601`, bundle sync #64).
+  check then reads it as a person's (bundle sync #64).
   Before merging it runs `automated-only.sh --commit` on every commit the
   branch adds (`.github/scripts/automated-pr.sh`), and leaves a pull request
   with anyone else's commit on it for a person, naming the commit in the run's
