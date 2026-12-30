@@ -120,7 +120,7 @@ services:
     # Pinned by tag and digest: odysseus waits on this healthcheck, so a broken
     # SearXNG release stops the whole app. The nightly bundle sync proposes new
     # releases, and the full stack boots for a real search before one merges.
-    image: docker.io/searxng/searxng:2026.12.29-520f91eae@sha256:3acf92d20ca26cbeb1763c996aab1d231721b33bd7b2ff46320609b880edc9f6
+    image: docker.io/searxng/searxng:2026.12.29-66aa12c6f@sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8
     entrypoint:
       - /bin/sh
       - -c
