@@ -30,7 +30,9 @@ cleanup() {
   status=$?
   if [ "${status}" -ne 0 ]; then
     "${compose[@]}" ps --all >&2 || true
-    "${compose[@]}" logs --no-color --tail 300 searxng >&2 || true
+    # The start shows how SearXNG read its settings; a repeating error fills the tail.
+    "${compose[@]}" logs --no-color searxng 2>&1 | head -n 80 >&2 || true
+    "${compose[@]}" logs --no-color --tail 60 searxng >&2 || true
   fi
   "${compose[@]}" down --volumes --remove-orphans --timeout 10 >/dev/null 2>&1 || true
   rm -rf "${work_dir}"
