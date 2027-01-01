@@ -43,7 +43,7 @@ curl -fsSL "$base/scripts/migrate_searxng_settings.py" -o scripts/migrate_searxn
 docker compose up -d
 ```
 
-Open `http://localhost:7011` once the containers report healthy. On first start Odysseus generates an administrator password and prints it to its log, which `docker compose logs odysseus` will show you. Data and logs go to `data/` and `logs/` beside the Compose file. Ports, model-provider keys and optional integrations are set in `.env`, which is upstream's own template with three packaging settings added at the top.
+Open `http://localhost:7011` once the containers report healthy. On first start Odysseus generates an administrator password and prints it to its log, which `docker compose logs odysseus` will show you. Data and logs go to `data/` and `logs/` beside the Compose file, and SSH keys, downloaded models and the tools the Cookbook installs go to `cookbook-data/`. If you're upgrading from a version that kept those in `data/`, back `data/` up first: the first start moves them across, and upstream's [container startup guide](https://github.com/odysseus-dev/odysseus/blob/main/docs/container-startup.md) explains what to do if it stops. Ports, model-provider keys and optional integrations are set in `.env`, which is upstream's own template with three packaging settings added at the top.
 
 GPU passthrough, host Docker access, host networking and host workspace mounts are opt-in overlays in `docker/`. Enable one by setting `COMPOSE_FILE` in `.env`, for example `COMPOSE_FILE=docker-compose.yml:docker/gpu.nvidia.yml`. The comments in `.env.example` cover each variant and what it grants.
 
