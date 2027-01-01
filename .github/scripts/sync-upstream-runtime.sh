@@ -30,6 +30,9 @@ cp "${upstream_dir}/scripts/migrate_searxng_settings.py" \
 compose_tmp="$(mktemp "${TMPDIR:-/tmp}/odysseus-compose.XXXXXX")"
 env_tmp="$(mktemp "${TMPDIR:-/tmp}/odysseus-env.XXXXXX")"
 settings_tmp="$(mktemp "${TMPDIR:-/tmp}/odysseus-searxng-settings.XXXXXX")"
+# mktemp makes files only their owner can read, and SearXNG reads its settings
+# template as its own user, so give them the mode a checkout has.
+chmod 0644 "${compose_tmp}" "${env_tmp}" "${settings_tmp}"
 trap 'rm -f "${compose_tmp}" "${env_tmp}" "${settings_tmp}"' EXIT
 
 awk '
