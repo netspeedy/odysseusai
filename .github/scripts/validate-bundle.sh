@@ -45,8 +45,8 @@ from pathlib import Path
 # Compose reports logical paths; compare resolved ones so symlinks do not hide anything.
 rendered, bundle_dir, combination = sys.argv[1], Path(sys.argv[2]).resolve(), sys.argv[3]
 config = json.loads(Path(rendered).read_text(encoding="utf-8"))
-# data/ and logs/ are runtime state that Docker creates on first start.
-runtime_roots = {"data", "logs"}
+# data/, logs/ and cookbook-data/ are runtime state that Docker creates on first start.
+runtime_roots = {"data", "logs", "cookbook-data"}
 missing = []
 for name, service in config.get("services", {}).items():
     for volume in service.get("volumes", []):
